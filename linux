@@ -1,0 +1,14 @@
+#!/bin/sh
+# Run a command in a Linux container, for people on a Mac: ./linux uv run pytest
+# --privileged lets the tests create cgroups. It is for development only.
+set -e
+cd "$(dirname "$0")"
+docker build -q -t agent-sandbox-dev - >/dev/null <<'DOCKER'
+FROM python:3.13-slim-trixie
+RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends gcc libc6-dev git >/dev/null
+RUN pip install -q uv
+ENV UV_PROJECT_ENVIRONMENT=/venv UV_LINK_MODE=copy
+WORKDIR /repo
+DOCKER
+exec docker run --rm --init --privileged --cgroupns=private \
+  -v "$PWD":/repo -v agent-sandbox-venv:/venv -v agent-sandbox-cache:/root/.cache agent-sandbox-dev "$@"
