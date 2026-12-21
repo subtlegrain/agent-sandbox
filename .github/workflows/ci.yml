@@ -10,7 +10,11 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
@@ -18,4 +22,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run ruff check . && uv run ruff format --check .
       - run: uv run mypy
-      - run: uv run pytest -q
+      # Ubuntu does not let ordinary users make user namespaces unless this is off.
+      - run: sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+      # Root is needed for the cgroups. The sandbox gives it up before it runs anything.
+      - run: sudo .venv/bin/python -m pytest -q
