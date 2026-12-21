@@ -2,36 +2,64 @@
 
 Run code written by an AI without trusting it: Linux namespaces, cgroups, seccomp, and hard limits on time, memory and network.
 
-> **Not safe for untrusted code yet.** Only time and output limits exist today. Isolation is the next step in the plan.
+```python
+from agent_sandbox.runner import Limits, run
+
+result = run(["python3", "main.py"], files={"main.py": "print(6 * 7)"}, limits=Limits(seconds=5))
+print(result.stdout, result.exit_code, result.stopped)
+```
+
+No Docker inside, no libraries, no other tools: it calls the Linux kernel itself, in about 750 lines of Python.
+
+## What the program inside gets
+
+| | |
+|---|---|
+| Files | A throwaway `/work` and `/tmp`, and the system's programs, read-only. No home folders, no settings, no secrets |
+| Network | None, except to itself |
+| Other processes | It cannot see them |
+| Powers | None. It is an ordinary user inside and a powerless one outside |
+| System calls | Only those on a list |
+| Time, memory, processes, CPU, disk, output | All limited, for everything it starts together |
+
+If one of these walls cannot be built, nothing runs.
+
+## Is it any good?
+
+**[A folder of real attacks](docs/attacks.md) runs on every change,** and none of them gets out. To check that the attacks are worth something, I took the walls away one at a time. Each time, something got through.
+
+It adds 75 to 100 ms to each run. After the start, programs run at about normal speed. [Numbers](docs/benchmarks.md)
 
 ## Where it stands
 
-A ticked step is built and tested. The rest is the plan, with the test each step has to pass.
+Every step of the first plan is built and tested.
 
-- [x] **Hard time limit and output cap.** Infinite loops, ignored signals and huge output are all stopped.
-- [ ] **Namespaces.** The code cannot see other processes, the real files or the network.
-- [ ] **Read-only root filesystem.** It can write only to its own work folder, which is deleted after.
-- [ ] **cgroups v2.** A memory bomb and a fork bomb are stopped without slowing the machine.
-- [ ] **seccomp.** Only listed system calls work; the rest are refused.
-- [ ] **No extra powers.** All capabilities dropped, no new privileges, not root outside.
-- [ ] **Escape tests.** A folder of real attacks runs in CI on every change.
-- [ ] **Small HTTP API.** An agent can send code and get the result back.
+- [x] **Hard time limit and output cap.** Endless loops, hidden processes and huge output are all stopped.
+- [x] **Namespaces.** The code cannot see other processes, the real files or the network.
+- [x] **Read-only root filesystem.** It can write only to its own folders, which are gone afterwards.
+- [x] **cgroups v2.** Memory bombs and fork bombs hit an exact limit.
+- [x] **seccomp.** Only listed system calls work.
+- [x] **No extra powers.** All capabilities dropped, no new privileges, not root outside.
+- [x] **Escape tests.** They run on Intel and ARM.
+- [x] **Small HTTP service.** An agent can send code and get the result back.
 
 ## Try it
 
-Needs [uv](https://docs.astral.sh/uv/).
+It needs Linux 5.19 or newer, cgroups v2 and root, which it gives up before the code runs. On a Mac, start Docker and put `./linux` in front:
 
 ```bash
-uv sync
-uv run pytest
-uv run python
+./linux uv run pytest
+./linux uv run python benchmarks/bench.py
 ```
 
-```python
-from agent_sandbox.runner import run
+On Linux:
 
-print(run(["python3", "-c", "while True: pass"], timeout=2))
+```bash
+uv sync && sudo .venv/bin/python -m pytest
+SANDBOX_KEY=choose-a-long-one sudo -E .venv/bin/python -m agent_sandbox.server
 ```
+
+On some systems, such as Ubuntu 24.04, ordinary users may not make user namespaces. `sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0` allows it.
 
 ## Read the code
 
@@ -39,8 +67,17 @@ Each code file has a page that explains what it does, in what order to read it, 
 
 | File | Explained in |
 |---|---|
-| `src/agent_sandbox/runner.py` | [docs/runner.md](docs/runner.md) |
+| `runner.py`, the function you call | [docs/runner.md](docs/runner.md) |
+| `jail.py`, builds the walls from inside | [docs/jail.md](docs/jail.md) |
+| `cgroup.py`, limits for everything together | [docs/cgroup.md](docs/cgroup.md) |
+| `seccomp.py`, the list of system calls | [docs/seccomp.md](docs/seccomp.md) |
+| `linux.py`, talks to the kernel | [docs/linux.md](docs/linux.md) |
+| `numbers.py`, a table from the Linux headers | [docs/numbers.md](docs/numbers.md) |
+| `server.py`, the web service | [docs/server.md](docs/server.md) |
 
 ## Limits
 
-Namespaces, cgroups and seccomp exist only on Linux. On a Mac they need a Linux container or virtual machine; the automatic checks run on Linux. They also share the machine's kernel, so a kernel bug could still allow an escape. Services that run strangers' code often add a virtual machine for that reason.
+- **It shares the kernel.** A bug in Linux itself could still be a way out. For code from strangers, use a virtual machine as well.
+- It has not been checked by a security expert.
+- Programs come from the machine it runs on. There are no images as in Docker.
+- No network at all. Code that has to download something will not work.
