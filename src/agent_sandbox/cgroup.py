@@ -35,19 +35,21 @@ def _enable(folder: Path) -> None:
     if set(NEEDED) <= set(switch.read_text().split()):
         return
     wanted = " ".join(f"+{name}" for name in NEEDED)
-    try:
-        switch.write_text(wanted)
-    except OSError as error:
-        if error.errno != errno.EBUSY:
-            raise
+    for tries_left in reversed(range(50)):
+        try:
+            switch.write_text(wanted)
+            return
+        except OSError as error:
+            if error.errno != errno.EBUSY or not tries_left:
+                raise
         # A group with limits for its children may not hold processes itself. In a container the
-        # top group does, so they move one level down.
+        # top group does, so they move one level down. A process that starts in the meantime makes
+        # the group busy again, so this is repeated until it is empty for a moment.
         inner = folder / "everything-else"
         inner.mkdir(exist_ok=True)
         for pid in (folder / "cgroup.procs").read_text().split():
             with contextlib.suppress(ProcessLookupError):  # it ended in the meantime
                 (inner / "cgroup.procs").write_text(pid)
-        switch.write_text(wanted)
 
 
 class Cgroup:

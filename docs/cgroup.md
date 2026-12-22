@@ -13,7 +13,7 @@ Limits memory, processes and CPU time for a whole group, and can kill the group 
 
 ## The puzzle with the top group
 
-A cgroup that sets limits for its children may not hold processes itself. In a container the top group always does. So `_enable` first moves them one level down.
+A cgroup that sets limits for its children may not hold processes itself. In a container the top group always does. So `_enable` first moves them one level down. The first version did this once. When many sandboxes started at the same moment, new processes appeared in between, and some runs were refused. Now it repeats until the group is empty for a moment.
 
 ## Known limits
 
